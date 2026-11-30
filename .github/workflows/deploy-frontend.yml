@@ -30,6 +30,7 @@ jobs:
 
       - name: Pull Vercel environment configuration
         run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+          echo "VITE_API_URL=https://actions-hussain-backend.vercel.app" >> .vercel/.env.production.local
 
       - name: Build frontend artifacts
         env:
