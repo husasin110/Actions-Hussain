@@ -3,7 +3,7 @@ name: Deploy Backend to Vercel
 on:
   push:
     branches:
-      - main
+      - hussain
     paths:
       - 'backend/**'
       - '.github/workflows/deploy-backend.yml'
