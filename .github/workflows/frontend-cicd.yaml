@@ -69,7 +69,7 @@ jobs:
           # Validate container startup and HTTP response
           docker run -d --name frontend-validate -p 3000:80 "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
           sleep 3
-          curl -f -s http://localhost:3000 > /dev/null
+          curl -f -s --retry 5 --retry-delay 1 --retry-connrefused http://localhost:3000 > /dev/null || (docker logs frontend-validate && exit 1)
           docker rm -f frontend-validate
 
           # Push validated image to Amazon ECR
