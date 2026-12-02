@@ -9,6 +9,8 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - todo-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-todouser} -d ${POSTGRES_DB:-tododb}"]
       interval: 5s
@@ -28,8 +30,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
     expose:
       - "8080"
+    networks:
+      - todo-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/todos > /dev/null 2>&1 || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -39,11 +43,14 @@ services:
     image: ${ECR_REGISTRY}/todo-frontend:latest
     container_name: todo-frontend
     restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
     ports:
       - "80:80"
+    networks:
+      - todo-net
 
 volumes:
   postgres_data:
+
+networks:
+  todo-net:
+    driver: bridge
