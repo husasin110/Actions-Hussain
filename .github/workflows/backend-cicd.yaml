@@ -17,6 +17,20 @@ env:
 jobs:
   build-test-and-push-backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: tododb_test
+          POSTGRES_USER: todouser
+          POSTGRES_PASSWORD: todopassword
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U todouser -d tododb_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
     outputs:
       ecr_registry: ${{ steps.login-ecr.outputs.registry }}
     defaults:
@@ -38,6 +52,10 @@ jobs:
         run: chmod +x mvnw && ./mvnw dependency:go-offline -B
 
       - name: Run backend tests
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5433/tododb_test
+          SPRING_DATASOURCE_USERNAME: todouser
+          SPRING_DATASOURCE_PASSWORD: todopassword
         run: ./mvnw test -B
 
       - name: Build the Spring Boot application
