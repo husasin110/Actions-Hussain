@@ -92,7 +92,8 @@ jobs:
           script: |
             set -eo pipefail
             export PATH="/usr/local/bin:$PATH"
-            ECR_REGISTRY="${{ needs.build-test-and-push-frontend.outputs.ecr_registry }}"
+            AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+            ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
             AWS_REGION="${{ secrets.AWS_REGION }}"
             cd ~/dockersession
 
