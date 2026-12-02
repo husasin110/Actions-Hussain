@@ -1,0 +1,106 @@
+name: Frontend CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - hussain
+    paths:
+      - 'frontend/**'
+      - 'docker-compose.yml'
+      - '.github/workflows/frontend-cicd.yaml'
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ${{ secrets.AWS_REGION }}
+  ECR_REPOSITORY: todo-frontend
+
+jobs:
+  build-test-and-push-frontend:
+    runs-on: ubuntu-latest
+    outputs:
+      ecr_registry: ${{ steps.login-ecr.outputs.registry }}
+    defaults:
+      run:
+        working-directory: ./frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run available tests
+        run: npm test --if-present -- --watchAll=false
+
+      - name: Build the React application
+        env:
+          VITE_API_URL: ""
+        run: npm run build
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and validate the frontend Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build \
+            --build-arg VITE_API_URL="" \
+            -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            -t "$ECR_REGISTRY/$ECR_REPOSITORY:latest" .
+
+          # Validate container startup and HTTP response
+          docker run -d --name frontend-validate -p 3000:80 "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          sleep 3
+          curl -f -s http://localhost:3000 > /dev/null
+          docker rm -f frontend-validate
+
+          # Push validated image to Amazon ECR
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
+
+  deploy-frontend-ec2:
+    needs: build-test-and-push-frontend
+    runs-on: ubuntu-latest
+    env:
+      ECR_REGISTRY: ${{ needs.build-test-and-push-frontend.outputs.ecr_registry }}
+
+    steps:
+      - name: Deploy the frontend to EC2
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: ECR_REGISTRY,AWS_REGION
+          script_stop: true
+          script: |
+            set -e
+            cd ~/dockersession
+
+            git fetch origin hussain
+            git reset --hard origin/hussain
+
+            aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+            ECR_REGISTRY="$ECR_REGISTRY" docker compose pull frontend
+            ECR_REGISTRY="$ECR_REGISTRY" docker compose up -d --no-deps frontend
+
+            docker image prune -f
+            docker compose ps frontend

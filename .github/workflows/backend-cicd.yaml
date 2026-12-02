@@ -1,0 +1,101 @@
+name: Backend CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - hussain
+    paths:
+      - 'backend/**'
+      - 'docker-compose.yml'
+      - '.github/workflows/backend-cicd.yaml'
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ${{ secrets.AWS_REGION }}
+  ECR_REPOSITORY: todo-backend
+
+jobs:
+  build-test-and-push-backend:
+    runs-on: ubuntu-latest
+    outputs:
+      ecr_registry: ${{ steps.login-ecr.outputs.registry }}
+    defaults:
+      run:
+        working-directory: ./backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Resolve Maven dependencies
+        run: chmod +x mvnw && ./mvnw dependency:go-offline -B
+
+      - name: Run backend tests
+        run: ./mvnw test -B
+
+      - name: Build the Spring Boot application
+        run: ./mvnw clean package -DskipTests -B
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and validate the backend Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build \
+            -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            -t "$ECR_REGISTRY/$ECR_REPOSITORY:latest" .
+
+          # Validate image structure and entrypoint
+          docker image inspect "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" > /dev/null
+          docker run --rm --entrypoint java "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" -version
+
+          # Push validated image to Amazon ECR
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
+
+  deploy-backend-ec2:
+    needs: build-test-and-push-backend
+    runs-on: ubuntu-latest
+    env:
+      ECR_REGISTRY: ${{ needs.build-test-and-push-backend.outputs.ecr_registry }}
+
+    steps:
+      - name: Deploy the backend to EC2
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: ECR_REGISTRY,AWS_REGION
+          script_stop: true
+          script: |
+            set -e
+            cd ~/dockersession
+
+            git fetch origin hussain
+            git reset --hard origin/hussain
+
+            aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+            ECR_REGISTRY="$ECR_REGISTRY" docker compose pull backend
+            ECR_REGISTRY="$ECR_REGISTRY" docker compose up -d --no-deps backend
+
+            docker image prune -f
+            docker compose ps backend
