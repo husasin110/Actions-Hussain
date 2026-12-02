@@ -2,64 +2,48 @@ services:
   db:
     image: postgres:16-alpine
     container_name: todo-postgres
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: todo_app
-      POSTGRES_USER: todo_app
-      POSTGRES_PASSWORD: replace-with-your-local-password
-    ports:
-      - "127.0.0.1:5432:5432"
+      POSTGRES_DB: ${POSTGRES_DB:-tododb}
+      POSTGRES_USER: ${POSTGRES_USER:-todouser}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U todo_app -d todo_app"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-todouser} -d ${POSTGRES_DB:-tododb}"]
       interval: 5s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: ${ECR_REGISTRY}/todo-backend:latest
     container_name: todo-backend
-    ports:
-      - "8080:8080"
-    environment:
-      SERVER_ADDRESS: 0.0.0.0
-      SERVER_PORT: 8080
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_NAME: todo_app
-      DB_USERNAME: todo_app
-      DB_PASSWORD: replace-with-your-local-password
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/todo_app
-      SPRING_DATASOURCE_USERNAME: todo_app
-      SPRING_DATASOURCE_PASSWORD: replace-with-your-local-password
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-tododb}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-todouser}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+    expose:
+      - "8080"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
-      interval: 5s
-      timeout: 3s
+      interval: 15s
+      timeout: 5s
       retries: 5
-      start_period: 20s
-    restart: unless-stopped
+      start_period: 30s
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
+    image: ${ECR_REGISTRY}/todo-frontend:latest
     container_name: todo-frontend
-    ports:
-      - "5173:5173"
-    environment:
-      VITE_API_URL: http://localhost:8080
+    restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
-    restart: unless-stopped
+    ports:
+      - "80:80"
 
 volumes:
   postgres_data:
