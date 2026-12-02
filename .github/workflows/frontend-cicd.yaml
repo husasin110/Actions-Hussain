@@ -92,7 +92,12 @@ jobs:
           script: |
             set -eo pipefail
             export PATH="/usr/local/bin:$PATH"
-            AWS_REGION=$(aws configure get region)
+            AWS_REGION=$(aws configure get region || true)
+            if [ -z "$AWS_REGION" ]; then
+              IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+              AWS_REGION=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
+            fi
+            export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
             AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
             ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
             cd ~/dockersession
