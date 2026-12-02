@@ -89,10 +89,11 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: ECR_REGISTRY,AWS_REGION
           script: |
             set -eo pipefail
             export PATH="/usr/local/bin:$PATH"
+            ECR_REGISTRY="${{ needs.build-test-and-push-frontend.outputs.ecr_registry }}"
+            AWS_REGION="${{ secrets.AWS_REGION }}"
             cd ~/dockersession
 
             git fetch origin hussain
