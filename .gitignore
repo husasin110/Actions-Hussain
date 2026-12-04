@@ -8,3 +8,6 @@
 *.log
 *.pid
 .vercel
+terraform-eks/.terraform/
+terraform-eks/*.tfstate*
+terraform-eks/.terraform.lock.hcl
