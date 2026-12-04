@@ -92,9 +92,6 @@ jobs:
   deploy-eks:
     needs: build-test-and-push-backend
     runs-on: ubuntu-latest
-    env:
-      ECR_REGISTRY: ${{ needs.build-test-and-push-backend.outputs.ecr_registry }}
-      IMAGE_TAG: ${{ github.sha }}
 
     steps:
       - name: Checkout repository
@@ -107,11 +104,18 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
       - name: Update kubeconfig for EKS
         run: aws eks update-kubeconfig --region ${{ secrets.AWS_REGION }} --name ${{ secrets.EKS_CLUSTER_NAME }}
 
       - name: Deploy and verify rollout
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
           kubectl apply -f k8s/
           kubectl set image deployment/todo-backend backend="$ECR_REGISTRY/todo-backend:$IMAGE_TAG"
-          kubectl rollout status deployment/todo-backend --timeout=180s
+          kubectl rollout status deployment/todo-backend --timeout=300s
