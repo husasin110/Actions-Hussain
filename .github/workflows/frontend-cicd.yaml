@@ -108,8 +108,13 @@ jobs:
             test -n "$ECR_REGISTRY" || { echo "ECR_REGISTRY is empty"; exit 1; }
             ECR_PASS=$(aws ecr get-login-password --region "$AWS_REGION")
             echo "$ECR_PASS" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
-            ECR_REGISTRY="$ECR_REGISTRY" docker compose pull frontend
-            ECR_REGISTRY="$ECR_REGISTRY" docker compose up -d --no-deps frontend
+            SECRET_JSON=$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id todo-app/postgres --query SecretString --output text)
+            export POSTGRES_DB=$(echo "$SECRET_JSON" | jq -r .POSTGRES_DB)
+            export POSTGRES_USER=$(echo "$SECRET_JSON" | jq -r .POSTGRES_USER)
+            export DB_PASSWORD=$(echo "$SECRET_JSON" | jq -r .DB_PASSWORD)
+            export ECR_REGISTRY
+            docker compose pull frontend
+            docker compose up -d --no-deps frontend
 
             docker image prune -f
             docker compose ps frontend
